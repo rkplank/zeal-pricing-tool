@@ -253,7 +253,7 @@ Common missing-data patterns:
 
 ## Recommended eBay Pilot Merchant Set
 
-This set is for credential-day Marketplace Insights smoke validation and operator
+This set is for eBay Product Research (Terapeak/CDP) live-validation smoke-testing and operator
 review. It is not a recommendation to change v1 prices.
 
 | Merchant | Rationale |

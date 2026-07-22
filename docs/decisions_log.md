@@ -501,3 +501,40 @@ unmapped pending operator confirmation of what Zeal trades there. All other 184 
 merchants with a CardCash presence are mapped and scraping.
 
 **Alternatives:** none — this was an empirical verification and close-out entry.
+## 2026-07-22 — Multi-sale Terapeak rows collapse to one observation
+
+**Alternatives:** (a) collapse to one observation at avg price, dated last-sold;
+(b) count as N observations at avg price; (c) exclude Total-sold > 1 entirely.
+
+**Rationale:** Terapeak's Product Research groups sold listings by item — one row
+per listing, with `itemssold` (Total sold) counting units sold under that listing
+and `avgsalesprice` averaging across them. Individual per-sale prices/dates within
+a multi-sale row are not exposed. Face value is parsed from the row's title, which
+is fixed per row, so every sale folded into one row's average is guaranteed to
+share the same face value — this is structural, not an assumption. (a) is the
+simplest faithful reading: one data point, at the average price, dated to last
+sold. Slightly under-weights high-volume listings relative to (b), but (b) would
+artificially inflate a single listing's influence on a 10-observation average.
+(c) discards real sales data unnecessarily. Parser adds a defensive assertion:
+if a multi-sale row's title implies inconsistent face values, raise rather than
+silently average.
+
+## 2026-07-22 — Bundles excluded per existing §6.2 wording; detection regex widened
+
+**Alternatives:** (a) exclude all bundles, matching §6.2's existing "standalone
+gift card (not a bundle)" language; (b) parse combined face value and keep.
+
+**Rationale:** §6.2 already specifies bundle exclusion; this isn't a new policy
+decision so much as closing a detection gap. Recon parser's bundle regex missed
+the `2X$100=$200.00` phrasing (caught `each`/`lot`/`totaling`/`(N)` but not
+`NxNNN`), which let one bundle sale into a 10-row §6.3 average and pulled the
+computed sell % from ~0.93 to 0.9412. Regex widened to catch `\dX\$?\d+` and
+similar multiply-notation before this becomes production code.
+
+## 2026-07-22 — Reversing "do not scrape eBay": sold data read from Seller Hub Product Research via authenticated browser
+
+**Supersedes:** 2026-05-01 ("eBay Browse API, not scraping eBay") and 2026-05-05 (Marketplace Insights primary; scraping ruled out as too well-defended).
+
+**Alternatives:** (a) keep waiting on Marketplace Insights entitlement; (b) DIY httpx scraping of the public sold-search; (c) read Product Research (Terapeak) from an authenticated browser via CDP.
+
+**Rationale:** Marketplace Insights production access was denied. The public sold-search is Radware-gated — recon confirmed httpx and curl_cffi both receive 403 challenge pages while real Chrome loads it, killing (b). (c) works: `connect_over_cdp` attaches to a logged-in Chrome and captures the internal `/sh/research/api/search` JSON; its `results` array is one row per sold listing, verified against the live page for Home Depot (computed ~0.94, consistent with the spreadsheet's 0.92 baseline). Trade-offs accepted: ToS-restricted and account-suspension risk, mitigated by a dedicated non-operator account, a rate-limited rolling cadence, and a CardCash cross-check against Radware-fabricated data. v1-enabling: the `EbayClient` protocol seam and `EbaySoldListing` model are unchanged; only the client behind `create_ebay_client()` differs from the prior plan.

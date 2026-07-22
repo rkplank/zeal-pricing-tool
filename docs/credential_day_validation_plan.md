@@ -1,3 +1,10 @@
+> **SUPERSEDED (2026-07-22).** This runbook covers activating and validating eBay
+> Marketplace Insights API credentials. That path was abandoned — production
+> Marketplace Insights access was denied, and the eBay sold-data source is now
+> Seller Hub → Product Research read via CDP browser attach (no API keys, no OAuth).
+> See decisions_log.md 2026-07-22 and pricing_algorithm.md §6.1. Retained for
+> history only; the credential/OAuth steps below no longer apply.
+
 # Credential-Day Validation Plan
 
 This runbook is for the first day real eBay Marketplace Insights credentials are

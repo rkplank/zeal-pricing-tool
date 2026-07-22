@@ -1,3 +1,12 @@
+> **NOTE (2026-07-22) — live eBay source has changed.** The live eBay sold-data
+> source is now Seller Hub → Product Research (Terapeak), read from a logged-in
+> Chrome via CDP browser attach — NOT the Marketplace Insights API. This document
+> predates that pivot; mentions of "Marketplace Insights access," "buy.marketplace.insights,"
+> credentials, or OAuth below describe the abandoned API path and now mean, in
+> effect, "until the Product Research scraper is live." The synthetic-mode review
+> workflow described here is otherwise still valid. See decisions_log.md 2026-07-22
+> and pricing_algorithm.md §6.1.
+
 # Operator Demo Script
 
 Use this script for a synthetic-mode usability walkthrough while production eBay

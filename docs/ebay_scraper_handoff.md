@@ -1,3 +1,10 @@
+> **SUPERSEDED (2026-07-22).** This brief describes the DIY httpx sold-search scraper,
+> which was abandoned — eBay's public sold-search is gated by Radware Bot Manager and
+> HTTP clients receive 403 challenge pages. Current approach: read Seller Hub Product
+> Research from a logged-in Chrome via Playwright `connect_over_cdp`, capturing the
+> internal `/sh/research/api/search` JSON. See decisions_log.md 2026-07-22 and
+> pricing_algorithm.md §6.1. Retained for history only.
+
 # eBay Sold-Listings Scraper — Fresh-Session Handoff
 
 _Branch: feature/competitor-scrapers (or a new branch cut from it / from main after merge)._

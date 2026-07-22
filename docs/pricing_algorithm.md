@@ -15,7 +15,7 @@ v1 has two design properties:
 
 **Spreadsheet-faithful algorithm.** Given the same eBay sell input and the same per-merchant configuration, the v1 system produces the same Buy and Sell prices the spreadsheet produces. Phase 1 golden tests verify this property over 281 baseline merchant records.
 
-**Competitor data displayed as reference material, not blended.** The competitor data schema and aggregation logic are in place; an automated scraper is not yet implemented. When competitor observations are present in the database, they are displayed on the merchant detail page as reference-only material. Competitor data does not feed the recommendation in v1; the operator sees competitor rates alongside the eBay-derived recommendation and uses both as inputs to his own pricing decision.
+**Competitor data displayed as reference material, not blended.** The competitor data schema and aggregation logic are in place; the CardCash scraper is implemented and live (Phase 4, verified 2026-06-24). When competitor observations are present in the database, they are displayed on the merchant detail page as reference-only material. Competitor data does not feed the recommendation in v1; the operator sees competitor rates alongside the eBay-derived recommendation and uses both as inputs to his own pricing decision.
 
 The engine's internal structure is forward-compatible with competitor blending: `ebay_weight` is a per-merchant column that defaults to 1.0 (eBay-only) and the engine code paths for competitor-only and blended computation exist and are unit-tested. v1 does not surface a UI to change `ebay_weight`; v2 will. This preserves the validation property while keeping the v2 expansion to a minimal change.
 
@@ -315,9 +315,9 @@ v1 implements this rule faithfully, with extended validity filters and several h
 
 ### 6.1 Data source
 
-eBay **Marketplace Insights API**, sold listings, US location only, sorted by end date descending. This is the correct API surface for sold-listing data. The Browse API — which is sometimes confused for this purpose — returns active (live) listings only and does not expose completed or sold listing data; it is not suitable for computing the eBay sell %.
+eBay **Seller Hub → Product Research (Terapeak)** sold listings, US marketplace only, read from an authenticated browser session. The Marketplace Insights and Browse APIs and the public sold-search are NOT used: Marketplace Insights production access was denied, Browse returns active listings only, and the public sold-search is gated by Radware Bot Manager (httpx and curl_cffi both receive 403 challenge pages; real Chrome loads it). Product Research is read via Playwright `connect_over_cdp` attaching to a logged-in Chrome and capturing the internal `/sh/research/api/search` JSON, whose `results` array is one row per sold listing (title, avg sold price, avg shipping, total sold, date last sold). See decisions_log.md 2026-07-22 (scraping-approach reversal).
 
-Access to the Marketplace Insights API is a Phase 3 prerequisite. It is a separately gated program beyond the general eBay developer program and requires a distinct business-case application. As of 2026-05-10: production Marketplace Insights API access is NOT yet granted; the sandbox keyset has the `buy.marketplace.insights` scope; the production keyset does not; awaiting eBay support; v1 currently operates in synthetic mode. Browse API provides active listings only and is not a valid source for sold-listing data. See `architecture.md` §12 Q1 for current access status and decisions_log.md 2026-05-05 / 2026-05-10 for waiting-state decisions.
+Face value is parsed from the listing title; sale price is the row's avg sold price plus avg shipping (§6.3). Multi-sale rows (Total sold > 1) collapse to a single observation at the average price, dated to last-sold (decisions_log.md 2026-07-22). The read runs against a dedicated, non-operator eBay account on a rate-limited rolling cadence; a cross-check against the CardCash observation for the same merchant guards against Radware serving fabricated data. See `architecture.md` for the ingestion structure.
 
 ### 6.2 Validity filters
 
@@ -375,11 +375,11 @@ Competitor signal is computed independently per source, then aggregated across s
 
 v1 schema supports CardCash as the first competitor source. Additional sources are tracked in §11.
 
-An automated CardCash scraper is not yet implemented. Competitor observations can be inserted manually into `competitor_observations`; the schema and aggregation logic treat the source of insert as opaque. The automated scraper is a planned v2 addition.
+The CardCash scraper is implemented and live (Phase 4, verified 2026-06-24); it populates `competitor_observations` during the on-demand refresh. Observations can also be inserted manually; the schema and aggregation logic treat the source of insert as opaque. Its output remains reference-only in the v1 recommendation per the `ebay_weight = 1.0` invariant.
 
 ### 7.2 Refresh cadence
 
-When implemented, competitor data will be collected during the on-demand refresh, after the eBay refresh completes. The first scraper target (CardCash) will sleep 500-1000ms between requests.
+Competitor data is collected during the on-demand refresh, after the eBay refresh completes. The CardCash scraper sleeps ~750ms between requests (confirmed safe at 184-merchant volume, 2026-06-24).
 
 ### 7.3 Per-source aggregation
 

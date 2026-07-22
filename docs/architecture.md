@@ -95,11 +95,11 @@ zeal-pricing-tool/
 │   │   ├── ebay_client.py      # EbayClient protocol + SyntheticEbayClient
 │   │   ├── ebay_client_factory.py  # create_ebay_client(): synthetic or live by config
 │   │   ├── ebay_errors.py      # EbayAuthError, EbayRateLimitError, etc.
-│   │   ├── ebay_marketplace_insights_client.py  # live Marketplace Insights client
+│   │   ├── ebay_marketplace_insights_client.py  # live Marketplace Insights client (superseded by pending EbayScraperClient — decisions_log 2026-07-22)
 │   │   ├── ebay_oauth.py       # EbayTokenManager; OAuth2 client-credentials flow
 │   │   └── refresh.py          # run_refresh() orchestrator; per-merchant eBay → recs loop
-│   │   # Note: automated competitor scraper (CardCash) is NOT yet implemented.
-│   │   # Competitor data schema is present; scraper is a planned v2 addition.
+│   │   # CardCash competitor scraper is implemented and live (Phase 4, 2026-06-24);
+│   │   # populates competitor_observations; output is reference-only in v1.
 │   ├── pricing/
 │   │   ├── __init__.py
 │   │   ├── ebay_average.py     # compute_ebay_average() — spec §6.3
@@ -208,7 +208,7 @@ Four components, with explicit dependencies:
 
 1. **Pricing Engine** — pure functions, no I/O. Reads merchant config, eBay observations, and competitor aggregates from arguments; returns `PriceRecommendation` objects with per-channel breakdowns. The formulas from spec §5 live here. The engine's input contract includes `ebay_weight` and a `CompetitorAggregate`; in v1 these are passed but `ebay_weight = 1.0` so the recommendation equals the eBay-only path output. Heavily tested. **Forward-compatibility note:** because this layer has no FastAPI or SQLite imports, a future website integration can import `compute_prices` directly without dragging the dashboard infrastructure with it.
 
-2. **Ingestion** — eBay client (Marketplace Insights API wrapper, or `SyntheticEbayClient` when `ZEAL_EBAY_MODE=synthetic`) and the refresh orchestrator. The eBay client paginates, filters listings per spec §6.2, and writes to `ebay_observations` with `validity_status` and `exclusion_reason`. An automated competitor scraper is not yet implemented; competitor observations can be inserted manually or will be added by a v2 scraper. The competitor data schema and aggregation logic are present.
+2. **Ingestion** — eBay client (`EbayScraperClient`, reading Seller Hub Product Research via CDP browser attach, or `SyntheticEbayClient` when `ZEAL_EBAY_MODE=synthetic`) and the refresh orchestrator. The eBay client reads the Product Research `results` array, filters listings per spec §6.2, and writes to `ebay_observations` with `validity_status` and `exclusion_reason`. The CardCash competitor scraper is implemented and live (Phase 4, 2026-06-24) and populates `competitor_observations` during refresh; its output is reference-only in v1. The competitor data schema and aggregation logic are present.
 
 3. **Dashboard (FastAPI)** — the operator UI plus refresh orchestration. Two screens (list view, merchant detail) plus three control routes (`POST /refresh`, `GET /refresh/status`, `GET /merchant/{id}`). The refresh task runs as a FastAPI background task in the same process; status is tracked in the `refresh_runs` table and exposed via the status endpoint.
 
@@ -225,7 +225,7 @@ Refresh is on-demand only. There is no scheduled job in v1.
 1. Browser issues `POST /refresh`. Server checks `refresh_runs` for an in-flight run; if one exists, returns 409. Otherwise creates a row in `refresh_runs` with status `running` and dispatches a FastAPI background task.
 2. Browser begins polling `GET /refresh/status` every 2 seconds. The status response is `{state, processed, total, started_at, error?}`.
 3. The background task iterates active merchants:
-   - For each merchant: query eBay Marketplace Insights API for sold listings matching the merchant's regex, last 90 days, US only. In synthetic mode, returns seeded data without network calls.
+   - For each merchant: read Seller Hub Product Research (sold, last 90 days, US marketplace) via the CDP-attached browser session, keeping rows that match the merchant's inclusion/exclusion regex (§6.5). In synthetic mode, returns seeded data without network calls.
    - For each listing: apply validity filters (spec §6.2), upsert into `ebay_observations` (deduped by `listing_id`), recording `validity_status` and `exclusion_reason`.
    - Compute `ebay_sell_pct` per spec §6.3, eBay confidence per spec §6.4. Upsert one row in `ebay_summary` keyed by `(merchant_id, today)`.
    - Compute the recommendation by calling `compute_prices(ebay_sell_pct, ebay_confidence, competitor=CompetitorAggregate(), config, constants)`. v1 always passes `ebay_weight = 1.0` (read from merchant config) and the recommendation equals the eBay-only output. Insert into `price_recommendations`.
@@ -234,7 +234,7 @@ Refresh is on-demand only. There is no scheduled job in v1.
 4. When all merchants are processed (or an unrecoverable error occurs): mark `refresh_runs` row `completed` (or `failed`/`partial`), set `completed_at`. The status endpoint surfaces this and the browser stops polling.
 5. The dashboard re-renders the list view to show the new recommendations.
 
-**Note — competitor refresh:** an automated competitor scraper is not yet implemented. Competitor data is not collected during refresh in v1. The schema and aggregation logic are present for future use.
+**Note — competitor refresh:** the CardCash competitor scraper is implemented and live (Phase 4, 2026-06-24) and collects competitor data during refresh; its output is reference-only in the v1 recommendation. The schema and aggregation logic are present.
 
 **Rate limiting (eBay):** ~300 merchants x ~3 paginated requests each is ~900 calls per refresh. The per-day call budget depends on the API tier granted by eBay; this is pending approval (see §12 Q1). A 100ms sleep between calls is used as a starting point.
 
@@ -581,7 +581,7 @@ One-time, ~20 minutes:
    Run in **PowerShell**, not Git Bash: Git Bash resolves `python.exe` from
    `mingw64\bin` before the system PATH, which can silently pick the wrong interpreter
    and break SSL DLL resolution.
-6. Create `.env` from `.env.example`. Leave `ZEAL_EBAY_MODE=synthetic` until production Marketplace Insights access is confirmed.
+6. Create `.env` from `.env.example`. Leave `ZEAL_EBAY_MODE=synthetic` until production Marketplace Insights access is confirmed. (Superseded 2026-07-22 — eBay sold data now via Product Research/CDP; see decisions_log.md 2026-07-22.)
 7. `uv run zeal init-db` — creates the SQLite file at `data/zeal.db`.
 8. `uv run zeal seed` — loads merchant data from the baseline fixture.
 9. `uv run zeal serve` — starts the dashboard at `http://127.0.0.1:8000`.
@@ -633,9 +633,9 @@ Pure-function pricing engine, Pydantic models, SQLite schema, spreadsheet parser
 
 - Phase 1: pure-function pricing engine, Pydantic models, SQLite schema, spreadsheet parser, 281-record golden baseline tests.
 - Phase 2: FastAPI dashboard skeleton, pricing list + merchant detail views, synthetic seeder, on-demand refresh button, config editor.
-- Phase 3: live eBay Marketplace Insights client, OAuth flow, listing filter, refresh orchestrator, smoke-ebay CLI, HTMX progress bar. Live eBay refresh is gated on production Marketplace Insights entitlement (currently blocked — see §12 Q1).
+- Phase 3: live eBay Marketplace Insights client, OAuth flow, listing filter, refresh orchestrator, smoke-ebay CLI, HTMX progress bar. Live eBay refresh is gated on production Marketplace Insights entitlement (currently blocked — see §12 Q1). (Superseded 2026-07-22 — eBay sold data now via Product Research/CDP; see decisions_log.md 2026-07-22.)
 
-Current state: all of the above is implemented and tested. The tool operates in synthetic mode (seeded spreadsheet-baseline recommendations). Dashboard includes pricing list, merchant detail (recommendation cards, price history chart, formula breakdown, eBay observations, competitor reference panel), narrow config editor, and source/confidence badges.
+Current state: all of the above is implemented and tested. The tool operates in synthetic mode (seeded spreadsheet-baseline recommendations). Dashboard includes pricing list, merchant detail (recommendation cards, price history chart, formula breakdown, eBay observations, competitor reference panel), narrow config editor, and source/confidence badges. (Superseded 2026-07-22 — eBay sold data now via Product Research/CDP; see decisions_log.md 2026-07-22.)
 
 ### Phase 4 — CardCash competitor scraper — COMPLETE
 
@@ -671,13 +671,16 @@ After Phase 5: stabilize. v2 (per `pricing_algorithm.md` §11) starts only after
 operator has used v1 long enough to have informed feedback on which v2 improvements are
 worth the effort.
 
-### Next phase — eBay sold-listings scraper
+### Next phase — eBay sold-listings scraper (Product Research via CDP)
 
-Replaces the blocked eBay Marketplace Insights API path with DIY httpx scraping of
-eBay sold/completed listings, behind the existing `EbayClient` protocol seam
-(`src/zeal/ingestion/ebay_client.py`). The scraper adapter slots in alongside
-`SyntheticEbayClient`; `filter_listings()` and `compute_ebay_average()` are unchanged.
-See `docs/ebay_scraper_handoff.md` for the fresh-session starting brief.
+Replaces both the blocked Marketplace Insights API and the abandoned httpx approach
+(eBay's public sold-search is Radware-gated; HTTP clients get 403 challenge pages).
+The client reads Seller Hub → Product Research from a logged-in Chrome via Playwright
+`connect_over_cdp`, capturing the internal `/sh/research/api/search` JSON. It slots
+behind the existing `EbayClient` protocol seam (`src/zeal/ingestion/ebay_client.py`)
+alongside `SyntheticEbayClient`; `filter_listings()`, `compute_ebay_average()`, and
+the `EbaySoldListing` model are unchanged. See decisions_log.md 2026-07-22.
+NOTE: `docs/ebay_scraper_handoff.md` describes the earlier httpx plan and is superseded.
 
 ---
 
@@ -685,7 +688,7 @@ See `docs/ebay_scraper_handoff.md` for the fresh-session starting brief.
 
 Tracked here so the build does not get blocked on missing answers, but listed so we can resolve them as we go:
 
-- **Q1.** eBay API access status. As of 2026-05-10: production Marketplace Insights API access is NOT yet granted. The sandbox keyset has the `buy.marketplace.insights` scope; the production keyset does not. Awaiting eBay support. v1 currently operates in synthetic mode. Sold-listing data requires the **Marketplace Insights API** — Browse API provides active listings only and is not a valid source for the eBay sell % computation. See decisions_log.md 2026-05-05 and 2026-05-10 for fallback and waiting-state decisions.
+- **Q1.** **Resolved (2026-07-22):** the eBay sold-data source is now Seller Hub Product Research read via CDP (decisions_log.md 2026-07-22); Marketplace Insights entitlement is no longer on the critical path. Original waiting-state note retained below for history. eBay API access status. As of 2026-05-10: production Marketplace Insights API access is NOT yet granted. The sandbox keyset has the `buy.marketplace.insights` scope; the production keyset does not. Awaiting eBay support. v1 currently operates in synthetic mode. Sold-listing data requires the **Marketplace Insights API** — Browse API provides active listings only and is not a valid source for the eBay sell % computation. See decisions_log.md 2026-05-05 and 2026-05-10 for fallback and waiting-state decisions.
 - **Q2.** ~~Display: percentages or dollar amounts?~~ **Resolved:** operator confirmed percentages. See decisions_log.md 2026-05-03.
 - **Q3.** Currency formatting (78.5% vs 0.785 vs $78.50/$100). Use percentages with one decimal place, matching the spreadsheet's convention.
 - **Q4.** When the operator updates `online_sell_override` for a Pattern A merchant, should the on-demand refresh skip eBay ingestion entirely for that merchant? Default: yes — no eBay calls for merchants with the override set. Saves rate-limit budget and avoids generating misleading "No Data" warnings.
@@ -731,7 +734,7 @@ The v1 architecture (phases 1–3) is correctly implemented when:
 1. All algorithm spec acceptance criteria are met (per `pricing_algorithm.md` §13).
 2. `uv run python -m zeal.cli serve` launches and renders the pricing list view of all active merchants.
 3. The merchant detail page renders recommendation cards, price history chart, formula breakdown, eBay observations (or synthetic empty state), competitor reference panel, and recommendation history for every merchant.
-4. The "Refresh now" button (live mode only) completes a full refresh of all active merchants without manual intervention beyond the click. Progress bar updates as merchants are processed. (Gated on production Marketplace Insights entitlement — see §12 Q1.)
+4. The "Refresh now" button (live mode only) completes a full refresh of all active merchants without manual intervention beyond the click. Progress bar updates as merchants are processed. (Gated on the Product Research/CDP client going live — see decisions_log.md 2026-07-22.)
 5. The operator can complete a full review (scan list, drill into outliers, return to list) in under 30 minutes for the typical case.
 6. The repo passes `uv run ruff check .` and `uv run pytest` cleanly.
 7. The pure-function boundary in `pricing/` is preserved: no FastAPI, SQLite, or httpx imports anywhere in `src/zeal/pricing/`. Verified by `rg "fastapi|sqlite3|httpx" src/zeal/pricing/`.

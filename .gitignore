@@ -38,3 +38,7 @@ baseline_report.txt
 
 # Claude Code local tooling config (permissions, local preferences — not app config)
 .claude/
+
+# Recon/probe scripts and captured fixtures — not part of the installed package
+scratch/
+ebay_fixtures/

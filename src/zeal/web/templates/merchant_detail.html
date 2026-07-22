@@ -6,7 +6,7 @@
 {% if is_synthetic_mode %}
 <div class="mode-banner">
   <strong>Synthetic baseline mode — live eBay sold listings are not connected yet.</strong>
-  <span>Awaiting production Marketplace Insights access. Use this page to review layout, labels, formula config, and history display, not current live market movement.</span>
+  <span>Synthetic baseline — live eBay data not connected yet. Use this page to review layout, labels, formula config, and history display, not current live market movement.</span>
 </div>
 {% endif %}
 
@@ -59,7 +59,7 @@
     <strong>Configured merchant settings supply the electronic buy value for the formula.</strong>
       {% endif %}
     {% elif is_synthetic_mode or not merchant.has_live_ebay_observations %}
-    <strong>Seeded spreadsheet-baseline values are displayed while production Marketplace Insights access is blocked.</strong>
+    <strong>Synthetic baseline — live eBay data not connected yet.</strong>
     {% else %}
     <strong>Live eBay sold listings produced this recommendation.</strong>
     {% endif %}
@@ -133,7 +133,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">Awaiting production Marketplace Insights access. Synthetic baseline mode has no live sold listings, so this section is intentionally empty until a successful live eBay refresh.</p>
+  <p class="empty">No eBay observations yet — live data not connected. Synthetic baseline mode has no live sold listings, so this section is intentionally empty until a successful live eBay refresh.</p>
   {% endif %}
 </section>
 
@@ -154,7 +154,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">Awaiting production Marketplace Insights access. Excluded sold listings will appear here only after live eBay refresh can run.</p>
+  <p class="empty">No eBay observations yet — live data not connected. Excluded sold listings will appear here only after live eBay refresh can run.</p>
   {% endif %}
 </section>
 

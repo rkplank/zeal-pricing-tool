@@ -1,3 +1,11 @@
+> **ARCHIVE NOTE (2026-07-22).** This audit set predates the 2026-07-22 eBay
+> sourcing pivot. It describes the Marketplace Insights API implementation as it
+> stood at audit time — accurate then, superseded now. The live eBay source is now
+> Seller Hub → Product Research read via CDP (see decisions_log.md 2026-07-22 and
+> pricing_algorithm.md §6.1). Read these files as history, not a current action
+> plan — in particular the eBay-readiness checklist/changes describe the abandoned
+> API path.
+
 # Audit Report 00 — Executive Summary
 
 **Audit date:** 2026-05-10  

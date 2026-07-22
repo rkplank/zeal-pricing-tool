@@ -177,7 +177,7 @@ def test_pricing_list_route_returns_200(tmp_path: Path) -> None:
     assert "Synthetic baseline mode — live eBay sold listings are not connected yet." in (
         response.text
     )
-    assert "Awaiting production Marketplace Insights access" in response.text
+    assert "Synthetic baseline — live eBay data not connected yet" in response.text
     assert "do not mean live market prices are current" in response.text
     assert "Synthetic baseline" in response.text
     assert "row-synthetic" in response.text
@@ -205,13 +205,10 @@ def test_merchant_detail_route_returns_200(tmp_path: Path) -> None:
     assert "Synthetic baseline mode — live eBay sold listings are not connected yet." in (
         response.text
     )
-    assert "Awaiting production Marketplace Insights access" in response.text
+    assert "Synthetic baseline — live eBay data not connected yet" in response.text
     assert "Synthetic baseline" in response.text
     assert "Why this recommendation?" in response.text
-    expected_summary = (
-        "Seeded spreadsheet-baseline values are displayed while production "
-        "Marketplace Insights access is blocked."
-    )
+    expected_summary = "Synthetic baseline — live eBay data not connected yet."
     assert expected_summary in response.text
     assert "Inputs, costs, and margins used for this channel." in response.text
     assert "Synthetic baseline mode has no live sold listings" in response.text
