@@ -41,5 +41,8 @@ baseline_report.txt
 
 # Recon/probe scripts and captured fixtures — not part of the installed package
 scratch/*
-!scratch/*.py
+!scratch/cdp_read.py
+!scratch/Inspect_fixture.py
+!scratch/parse_terapeak_results_v5.py
+!scratch/terapeak_capture_all.py
 ebay_fixtures/

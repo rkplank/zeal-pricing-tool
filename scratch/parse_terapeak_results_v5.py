@@ -220,7 +220,9 @@ def parse_args(argv):
             within = int(val)
             i += 1
         elif a.startswith("--"):
-            i += 1  # unrecognized flag: ignored, same as before
+            print(f"error: unknown flag {a}", file=sys.stderr)
+            print("recognized flags: --no-exclude, --include-within", file=sys.stderr)
+            sys.exit(1)
         else:
             positional.append(a)
             i += 1
@@ -247,6 +249,7 @@ def resolve_fixture_arg(spec):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     argv = sys.argv[1:]
     positional, no_exclude, within = parse_args(argv)
 
@@ -264,11 +267,15 @@ def main():
             fixture_arg = a
     if fixture_arg is not None:
         fixture = resolve_fixture_arg(fixture_arg)
+        if not fixture.exists():
+            print(f"error: fixture not found: {fixture_arg}", file=sys.stderr)
+            sys.exit(1)
     else:
         fixture = pick_file(cfg["hint"])
-    if not fixture or not fixture.exists():
-        print(f"No fixture found for {merchant} (hint '{cfg['hint']}').")
-        return
+        if fixture is None:
+            print(f"error: no fixture found for {merchant} by discovery "
+                  f"(hint '{cfg['hint']}') under {FIX_DIR}", file=sys.stderr)
+            sys.exit(1)
 
     parsed = extract_json_objects(fixture.read_text(encoding="utf-8"))
     res = find_results(parsed)

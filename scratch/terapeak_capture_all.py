@@ -105,7 +105,9 @@ async def main():
         print(f"Session directory {session_dir} already exists (same-second retry?). "
               f"Wait a second and run again rather than overwrite it.")
         return
-    session_dir.mkdir(parents=True)
+    # mkdir is deferred to the first successful capture (see on_response) so a
+    # failed CDP attach never leaves an empty dated directory behind.
+    session_dir_created = False
 
     captures = []
     manifest_entries = []
@@ -117,6 +119,7 @@ async def main():
             return
  
         async def on_response(resp):
+            nonlocal session_dir_created
             url = resp.url
             ctype = ""
             try:
@@ -130,6 +133,9 @@ async def main():
                 body = await resp.text()
             except Exception:
                 return
+            if not session_dir_created:
+                session_dir.mkdir(parents=True)
+                session_dir_created = True
             idx = len(captures)
             filename = sanitize(url, idx)
             path = session_dir / filename
@@ -162,15 +168,17 @@ async def main():
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, input, "\nPress Enter when done capturing... ")
 
-    manifest = {"session": session_ts, "captures": manifest_entries}
-    (session_dir / "manifest.json").write_text(
-        json.dumps(manifest, indent=2), encoding="utf-8"
-    )
- 
+    if session_dir_created:
+        manifest = {"session": session_ts, "captures": manifest_entries}
+        (session_dir / "manifest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+
     print("\n==================== SUMMARY ====================")
     if not captures:
         print("Nothing captured. Either no XHR fired (did you scroll / page / sort the results"
               " table?) or the URL pattern needs widening. Try interacting more, or loosen URL_WIDE.")
+        print("No session directory was created (zero captures).")
         return
     winners = []
     for idx, (url, status, ctype, size, path, mods, item_hit) in enumerate(captures):
