@@ -672,3 +672,27 @@ and recorded from the first production run, so the distribution accrues before t
 thresholds are chosen. §6.4's table is unchanged in code meanwhile, with a note that
 it is known to over-report "high" on thin-market merchants. The §11.7 MAD-outlier
 filter promotion remains open and is deliberately not decided here.
+
+## 2026-07-24 — Recon scripts producing spec-cited figures become tracked artifacts
+
+**Alternatives:** (a) keep all of `scratch/` gitignored as throwaway recon;
+(b) track the `.py` scripts only, leave every fixture ignored; (c) track the
+scripts and promote the load-bearing fixtures into `tests/fixtures/ebay/` (chosen).
+
+**Rationale:** `parse_terapeak_results_v5.py` stopped being throwaway the moment its
+output entered the spec. Home Depot 0.9290, Delta 0.9070, and the §6.4 dispersion
+table are cited in `pricing_algorithm.md` and `ebay_terapeak_recon_findings.md`, and
+Phase 3's firewall discipline requires hand-deriving expected values from a
+*committed* fixture so a spec misreading cannot be encoded into engine and tests at
+once. Neither the probe nor its inputs were under version control, so none of those
+figures was reproducible — the same gap that already made the superseded 0.9288
+unrecoverable, and that the `014_` index collision (a 2-byte 7/22 capture and a
+142 KB 7/24 capture sharing one prefix) shows was not hypothetical.
+
+(b) rejected: the probe alone does not reproduce a figure without its input. Bulk
+fixtures stay ignored — only files a document cites are promoted, and promotion is
+the act that makes a figure quotable in the spec. `scratch/` changes from `scratch/`
+to `scratch/*` plus `!scratch/*.py`, since git cannot re-include a path under an
+ignored directory. The probe remains a recon tool, not package code: it is not
+imported by `src/`, not covered by tests, and Phase 3's client must agree with it by
+independent derivation rather than by calling it.
