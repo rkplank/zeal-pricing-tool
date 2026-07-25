@@ -40,5 +40,6 @@ baseline_report.txt
 .claude/
 
 # Recon/probe scripts and captured fixtures — not part of the installed package
-scratch/
+scratch/*
+!scratch/*.py
 ebay_fixtures/
