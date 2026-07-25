@@ -538,3 +538,137 @@ similar multiply-notation before this becomes production code.
 **Alternatives:** (a) keep waiting on Marketplace Insights entitlement; (b) DIY httpx scraping of the public sold-search; (c) read Product Research (Terapeak) from an authenticated browser via CDP.
 
 **Rationale:** Marketplace Insights production access was denied. The public sold-search is Radware-gated — recon confirmed httpx and curl_cffi both receive 403 challenge pages while real Chrome loads it, killing (b). (c) works: `connect_over_cdp` attaches to a logged-in Chrome and captures the internal `/sh/research/api/search` JSON; its `results` array is one row per sold listing, verified against the live page for Home Depot (computed ~0.94, consistent with the spreadsheet's 0.92 baseline). Trade-offs accepted: ToS-restricted and account-suspension risk, mitigated by a dedicated non-operator account, a rate-limited rolling cadence, and a CardCash cross-check against Radware-fabricated data. v1-enabling: the `EbayClient` protocol seam and `EbaySoldListing` model are unchanged; only the client behind `create_ebay_client()` differs from the prior plan.
+
+## 2026-07-22 — Open-loop network cards (Visa/Mastercard/Amex) scoped out of eBay-derived pricing
+
+**Alternatives:** (a) scope out; §6 returns No Data and the operator prices by hand.
+(b) keep in scope and accept permanent No Data. (c) build a separate cash-equivalent
+pricing path now.
+
+**Rationale:** Recon on "Visa gift card" (50 sold rows, 2026-07-22) showed sale/face
+ratios of 1.28–1.91 across nearly every row — open-loop cards trade at or ABOVE face
+on eBay (purchase-fee pass-through plus points/miles-liquidation demand). §6 assumes a
+discount to face, so the model is structurally inapplicable, not merely noisy; the
+[0.30, 1.10] validity range correctly rejected essentially the whole sample. Highest-
+volume sellers also render as untitled "Item ID NNNN" rows, so face value is
+unparseable regardless. Zeal does not price these off eBay in practice. Scoped out of
+eBay ingestion for v1; revisit if collecting the data for its own sake becomes useful.
+Affects merchant_ids: visa, mastercard, american_express.
+
+---
+
+## 2026-07-24 — Brand-position filter: include-regex match must begin within the first 20 characters of the title
+
+**Alternatives:** (a) rely on per-merchant include/exclude regexes alone;
+(b) require the include match at position 0; (c) require the match within a fixed
+character offset (chosen, threshold 20); (d) token-index rather than character-offset
+threshold.
+
+**Rationale:** Keyword-stuffed multi-brand listings match a merchant's include regex
+on a brand named late in the title and price a *different* card. The separation
+between populations is wide and empty in the middle: across Home Depot, Delta, and
+Massage Envy, legitimate rows matched at character positions 0–8, while stuffed
+listings matched at 30 (One4All multi-brand card in a Home Depot search), 44 (BBQ
+grill box), and 52 (Uber voucher in a Delta search). Threshold 20 sits in that gap
+with margin on both sides.
+
+Confirmed on Delta with `--include-within 20`: the Uber row (0.718, pos 52) was the
+only additional drop, nothing legitimate was lost, `ebay_sell_pct` moved
+0.9149 → 0.9070, and ratio spread collapsed 0.221 → 0.119 — both matching the
+predicted values.
+
+Position 0 (b) rejected: legitimate titles routinely lead with "The ", "NEW! ~", or a
+price ("$499 Delta Airlines Gift Card"). Token-index (d) rejected as no more
+discriminating and more sensitive to punctuation-heavy titles.
+
+This is a merchant-resolution rule, not a validity rule — a row failing it did not
+sell the target merchant's card at all. Recorded in `pricing_algorithm.md §6.5`;
+drops carry `exclusion_reason = 'brand_position'`. Threshold is a global constant in
+v1, not per-merchant; revisit if a merchant with a legitimately long title prefix
+appears. The category filter (same date) does not subsume this rule: the One4All row
+survives `categoryId=172009` because it is a real gift card, merely the wrong brand.
+
+
+## 2026-07-24 — eBay sold-listing queries carry `categoryId=172009` (Gift Cards); per-merchant exclude regexes demoted to a fallback
+
+**Alternatives:** (a) unfiltered keyword search plus per-merchant exclude regexes,
+as in the original RFP workflow; (b) add eBay's Gift Cards category filter to the
+query and keep exclude regexes as a per-merchant fallback (chosen); (c) category
+filter only, removing exclude regexes entirely.
+
+**Rationale:** A/B on identical keywords and window — fixture `007` unfiltered vs
+`014` with `categoryId=172009`, both with excludes disabled to isolate the filter.
+Drops fell from `bundle=1, junk=3, no-face=6, range=1` to `bundle=1`. Every
+product-junk row eBay's taxonomy classifies elsewhere — apron gift-card holders,
+mini toolbox tins, a door mat, a drill-bit gauge, a BBQ grill box, a collectible
+store-credit card — disappeared. §6.3 over the ten most recent moved only
+0.9333 → 0.9310 (both figures pre-position-filter), so the filter removes noise
+without shifting the computed rate.
+
+Second effect, not anticipated: the response is capped at 50 rows, so junk consumes
+result slots. With the category filter applied, eleven additional real sales
+backfilled into the same 50, raising usable sample density at no extra request cost.
+
+(c) rejected: the category filter is blind to brand. The One4All multi-brand card
+("One4All Gift Card $100 No Exp Home Depot Wayfair IKEA Nordstrom More") survives
+`categoryId=172009` because it genuinely is a gift card, and the bundle row survives
+too. Category filtering removes *product* junk; the brand-position rule (same date)
+removes *brand* junk; bundle detection remains a separate check. The three are
+complementary, and none subsumes another.
+
+Operational significance: this is what makes ~300 merchants tractable. Under (a),
+each merchant needs a hand-tuned exclude regex maintained against whatever junk eBay
+surfaces for that brand. Under (b), eBay's own taxonomy does most of that work and
+exclude regexes become a per-merchant fallback for residual cases, applied only where
+an operator observes contamination. Recorded in `pricing_algorithm.md §6.1` (request
+parameters) and §6.2 (exclude regexes demoted to fallback).
+
+
+## 2026-07-24 — eBay confidence must account for sample window span and dispersion, not sample count alone
+
+**Alternatives:** (a) keep §6.4 as written (count + recency of the most recent
+listing); (b) add window span and ratio dispersion as additional inputs (chosen);
+(c) replace the badge table with a continuous score.
+
+**Rationale:** §6.4 badges "high" at N >= 10 with a most-recent listing inside 30
+days. Every merchant in the 2026-07-24 recon clears that bar and would badge high,
+yet the samples are not comparable:
+
+| merchant | N | window to accumulate N | ratio spread |
+|---|---|---|---|
+| Home Depot | 10 | 22 d | 0.045 |
+| Delta | 10 | 65 d | 0.119 |
+| Massage Envy | 10 | 66 d | 0.352 |
+
+> These three figures are not measured under identical filters. Home
+> Depot is fixture `014` with `categoryId=172009`, brand-position 20,
+> excludes off (0.9290 / 22 d / 0.045). Delta is pre-category, position
+> 20 (0.9070 / 65 d / 0.119). Massage Envy predates both filters
+> (0.7286 / 66 d / 0.352) and no category-filtered fixture exists to
+> re-derive it. The window-span contrast the argument rests on — 22 vs
+> 65 vs 66 days — is unaffected by filter regime; the spread figures
+> are indicative and will be re-measured under uniform filters during
+> the merchant scope audit.
+
+Count and last-sale recency are both blind to how far back the parser reached to find
+ten sales, and to how much those ten disagree. Window span is a liquidity proxy: ten
+sales spanning 65 days describe a thin market whose current clearing price is far less
+certain than Home Depot's 22-day window, even though both badge identically today.
+
+Dispersion carries two signals at once. Genuine market width — Massage Envy's 0.352 is
+real, spa cards trade erratically — and contamination: Delta's pre-filter 0.221 was
+almost entirely one Uber row, and removing it dropped spread to 0.119 while moving the
+mean only 0.008. A spread that collapses when one row is removed is evidence of a bad
+row, not a wide market.
+
+(c) rejected for v1: a continuous score is harder for the operator to reason about
+than a four-value badge, and there is no evidence yet for how to weight the inputs.
+
+**Scope of this entry:** it fixes the shape, not the thresholds. Setting cutoffs for
+window span and dispersion requires a distribution across many more than three
+merchants, which lands after the §4.4 merchant scope audit. Committed now:
+`ebay_window_days` and `ebay_ratio_spread` are added to `pricing_algorithm.md §4.2`
+and recorded from the first production run, so the distribution accrues before the
+thresholds are chosen. §6.4's table is unchanged in code meanwhile, with a note that
+it is known to over-report "high" on thin-market merchants. The §11.7 MAD-outlier
+filter promotion remains open and is deliberately not decided here.

@@ -102,6 +102,8 @@ This decision is conservative: it preserves whatever the operator intended (whet
 | `ebay_sample_size` | int | Number of valid sold-listing observations used to compute `ebay_sell_pct`. |
 | `ebay_data_freshness_days` | int | Days since most recent observation. |
 | `ebay_confidence` | enum {high, medium, low, none} | Derived — see §6.4 |
+| `ebay_window_days` | int \| null | Span in days between the oldest and newest listing in the §6.3 sample. Recorded for confidence-threshold calibration; not yet consumed by §6.4. Lands with the Phase 3 eBay client (not yet populated by current code). |
+| `ebay_ratio_spread` | float \| null | `max(ratio) - min(ratio)` across the §6.3 sample. Same status — lands with the Phase 3 eBay client (not yet populated by current code). |
 
 ### 4.3 Global constants (from `InputsandMargins`, March 2022)
 
@@ -319,6 +321,8 @@ eBay **Seller Hub → Product Research (Terapeak)** sold listings, US marketplac
 
 Face value is parsed from the listing title; sale price is the row's avg sold price plus avg shipping (§6.3). Multi-sale rows (Total sold > 1) collapse to a single observation at the average price, dated to last-sold (decisions_log.md 2026-07-22). The read runs against a dedicated, non-operator eBay account on a rate-limited rolling cadence; a cross-check against the CardCash observation for the same merchant guards against Radware serving fabricated data. See `architecture.md` for the ingestion structure.
 
+The Product Research request also carries `categoryId=172009` (eBay's Gift Cards category) alongside the existing keyword, marketplace, and sold-window parameters. See decisions_log.md 2026-07-24 (category filter).
+
 ### 6.2 Validity filters
 
 A sold listing is valid for the average when *all* of the following hold:
@@ -333,6 +337,34 @@ A sold listing is valid for the average when *all* of the following hold:
 - Listing title does not contain suspicious keywords: `coupon`, `coupons`, `bundle`, `lot`, `lots`, `collectible`, `collectibles`, `empty`, `zero balance`, `partial`, `not full balance`
 
 Listings that fail any check are stored in `ebay_observations` with `validity_status = 'excluded'` and a populated `exclusion_reason` field naming the failed check. They are visible in the merchant detail page's excluded-observations table for operator review and debugging.
+
+**Exclude regexes are a fallback, not a default.** Since the request now carries `categoryId=172009` (§6.1), eBay's own taxonomy removes most product-junk listings before the parser ever sees them. Per-merchant exclude regexes are applied only where an operator has observed residual contamination for a specific merchant; they are not maintained by default for every merchant. See decisions_log.md 2026-07-24 (category filter).
+
+**`exclusion_reason` vocabulary.** This list is closed for v1 — a new reason requires a decisions_log entry.
+
+- `bundle` — listing is a multi-card bundle, not a standalone card
+- `junk` — common-junk keyword match (coupon, collectible, empty, zero balance, etc.)
+- `no_face` — no parseable face value in the title
+- `range` — computed sell percentage falls outside `[0.30, 1.10]`
+- `merchant_mismatch` — the per-merchant include regex did not match; the listing is not this merchant's card
+- `exclude_regex` — the per-merchant exclude regex matched; right merchant, unwanted listing
+- `brand_position` — include-regex match occurred outside the allowed title-position window (§6.5)
+- `partial_balance_suspected` — title matches a partial-balance keyword pattern
+
+**Precedence.** A listing may fail several checks; exactly one reason is recorded, and it is the first match in this fixed order:
+
+1. `merchant_mismatch`
+2. `brand_position`
+3. `exclude_regex`
+4. `bundle`
+5. `junk`
+6. `partial_balance_suspected`
+7. `no_face`
+8. `range`
+
+Identity questions resolve before content questions, and parse-dependent checks (`no_face`, `range`) come last because they require values a rejected row may not have. This order is normative for Phase 3 — two implementations must produce the same reason for the same listing.
+
+**Cross-reference:** the §6.5 brand-position rule is a merchant-resolution failure, not a validity failure — a row failing it did not sell the target merchant's card at all.
 
 **Partial-balance handling:** v1 handles partial-balance cards by exclusion, not by parsing. Listings whose titles match partial-balance keyword patterns are excluded with `exclusion_reason = 'partial_balance_suspected'`. Parsing partial balances and including these observations in the average is deferred to v2 (§11).
 
@@ -356,6 +388,8 @@ This is the spreadsheet's exact formula. Note this is *not* the simple average o
 | 1-4 | <= 90 days | Low |
 | 0 valid in 90 days | — | None (report "No Data") |
 
+**Known limitation:** this table is known to over-report "high" on thin-market merchants because it reads sample count and last-sale recency only. Window span and dispersion are the agreed additional inputs, but their thresholds are deferred pending the §4.4 merchant scope audit. See decisions_log.md 2026-07-24 (confidence) and `ebay_terapeak_recon_findings.md` §4.3.
+
 ### 6.5 Merchant resolution
 
 eBay listing titles are unstructured. Resolving "did this listing sell a Michael Kors card or a Michaels card" is a known hazard the original RFP calls out. v1 uses:
@@ -364,6 +398,8 @@ eBay listing titles are unstructured. Resolving "did this listing sell a Michael
 - Fallback to manual review when match confidence is low
 
 Default regexes are seeded from the merchant display name. They can be refined through the narrow merchant config editor (v1 scope; one merchant at a time).
+
+**Brand-position rule.** The per-merchant inclusion regex must match beginning within the first 20 characters of the listing title, measured in characters, not tokens. Rows whose include match falls outside that window are excluded with `exclusion_reason = 'brand_position'` (§6.2) — this is a resolution failure, not a validity failure: the row did not sell the target merchant's card at all. The threshold is a global constant in v1, not per-merchant. Observed separation across three merchants justifies the value 20: legitimate rows matched at title positions 0–8, while keyword-stuffed multi-brand listings matched at 30, 44, and 52. See decisions_log.md 2026-07-24 (brand-position filter).
 
 ---
 

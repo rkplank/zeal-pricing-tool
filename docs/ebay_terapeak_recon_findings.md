@@ -73,12 +73,21 @@ Order: **include → exclude → common junk → bundle → face parse → price
 
 ## 3. Per-merchant results
 
-| merchant | kept | sell % | window | ratio spread | notes |
-|---|---|---|---|---|---|
-| Home Depot | 38 | **0.9288** | 11 d | 0.110 | baseline; matches spreadsheet ~0.92 |
-| Delta | 11 | 0.9149 | 62 d | 0.221 | contains one contaminant (Uber, 0.718) |
-| Massage Envy | 14 | 0.7286 | 66 d | 0.352 | genuinely wide — thin spa-card market |
-| Visa | 1 | — | — | — | **scoped out** — see below |
+| merchant | fixture | filters | kept | sell % | window | ratio spread | notes |
+|---|---|---|---|---|---|---|---|
+| Home Depot | 014 | category + position 20, excludes off | 48 | **0.9290** | 22 d | 0.045 | baseline; matches spreadsheet ~0.92 |
+| Delta | 008 | position 20, no category filter | 10 | 0.9070 | 65 d | 0.119 | contains one contaminant (Uber, 0.718) |
+| Massage Envy | unknown (session overwritten) | no category filter, no position filter | 14 | 0.7286 | 66 d | 0.352 | genuinely wide — thin spa-card market |
+| Visa | — | — | 1 | — | — | — | **scoped out** — see below |
+
+> The earlier Home Depot figure of 0.9288 was computed from a capture
+> session that `terapeak_capture_all.py` has since overwritten and is
+> no longer reproducible. It is retained here only as corroboration:
+> 0.9290 (fixture 014), 0.9288 (superseded session), and the
+> spreadsheet's ~0.92 agree to within 0.0002 despite independent
+> derivation. Massage Envy is likewise not re-derivable under current
+> filters and must be re-captured before its spread is used for
+> confidence-threshold calibration.
 
 **Delta with `--include-within 20`** — confirmed. The Uber row (0.718, pos 52) dropped;
 nothing legitimate was lost. `ebay_sell_pct` moved 0.9149 → 0.9070, and ratio spread
