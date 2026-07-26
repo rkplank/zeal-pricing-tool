@@ -1,5 +1,14 @@
 """
-parse_terapeak_results_v5.py — recon probe (scratch/).
+parse_terapeak_results_v5.py — recon probe (scratch/), TRACKED (not gitignored).
+
+This script is tracked in git because its output is cited in the spec:
+pricing_algorithm.md and ebay_terapeak_recon_findings.md cite Home Depot 0.9290,
+Delta 0.9070, and the §6.4 dispersion table, all produced by this probe. See
+decisions_log.md 2026-07-24 (recon scripts producing spec-cited figures become
+tracked artifacts). It remains a recon tool, not package code: it is not
+imported by src/, not covered by tests, and Phase 3's client must agree with it
+by independent derivation against the same committed fixtures — not by
+importing or calling it.
 
 v5 changes vs v4, both aimed at open questions rather than new parsing:
 
@@ -15,10 +24,34 @@ v5 changes vs v4, both aimed at open questions rather than new parsing:
      with --no-exclude, and whatever junk disappears was removed by the category
      filter rather than by our hand-written regex.
 
-  python parse_terapeak_results_v5.py <merchant> [fixture] [--no-exclude] [--include-within N]
+Argument handling is strict by design (decisions_log 2026-07-25). It used to
+default silently to home_depot and fall through to a max-size discovery
+heuristic when an argument was dropped, which prints a plausible wrong number
+instead of failing. There is no default merchant and no auto-selected fixture:
+every positional is classified as exactly one merchant key or one fixture spec,
+and anything else — or zero/multiple merchant keys — is a hard error naming the
+offending token(s).
 
-Recon only. Production per-merchant regexes live on the merchant config row
-(§6.5) and are operator-approved. Do not commit.
+Usage:
+  python parse_terapeak_results_v5.py <merchant> [fixture ...] [--no-exclude] [--include-within N]
+
+  <merchant>     exactly one key from MERCHANTS; required, never defaulted.
+  [fixture ...]  zero or more fixture paths/globs:
+    - zero fixtures: lists every candidate under ebay_fixtures/ and
+      tests/fixtures/ebay/ matching the merchant's hint (plus the unfiltered
+      total), and exits non-zero. Never auto-selects, even with one candidate.
+    - one fixture: a single page. A glob must match exactly one file — more
+      than one is an ambiguity error.
+    - two or more fixtures: an ordered page set, merged (concatenated, deduped
+      by listing.itemId, then sorted) before §6.3 runs. Each may be a glob; in
+      set context a glob is allowed to expand to multiple files — the
+      single-fixture ambiguity error only applies when exactly one fixture is
+      expected.
+
+Refuses to compute a rate — rather than print a wrong one — when: a page is an
+eBay SOLD -> ACTIVE auto-switch response (decisions_log 2026-07-25), a kept
+row's datelastsold is present but unparseable, or an explicit fixture argument
+doesn't resolve to a real file.
 """
 
 import datetime as dt
@@ -29,6 +62,7 @@ import sys
 from pathlib import Path
 
 FIX_DIR = Path("ebay_fixtures")
+TESTS_FIX_DIR = Path("tests/fixtures/ebay")
 
 MERCHANTS = {
     "home_depot": {
@@ -144,13 +178,50 @@ def parse_face(title):
 
 
 def parse_dt(s):
-    try:
-        return dt.datetime.strptime((s or "").strip(), "%b %d, %Y")
-    except Exception:
-        return dt.datetime.min
+    """Raises ValueError on an unparseable date. Never sorts a bad row silently
+    to one end of the list — see decisions_log 2026-07-25 (paging to
+    next.disabled); every caller must handle the failure explicitly."""
+    return dt.datetime.strptime((s or "").strip(), "%b %d, %Y")
 
 
-def find_results(parsed):
+def find_results(parsed, fixture_label):
+    """Locate the SOLD results array in one fixture's parsed JSON objects.
+
+    Refuses ACTIVE-listing responses: if ActiveSearchResultsModule is present,
+    or SearchResultsModule is absent, eBay silently substituted Active listings
+    for Sold (decisions_log 2026-07-25, SOLD -> ACTIVE auto-switch guard;
+    pricing_algorithm.md §6.2 "Response-level integrity preconditions"). Asking
+    prices are not sale prices — this exits rather than computing a rate from
+    them, and is checked per fixture, not only the first in a page set."""
+    types = set()
+
+    def collect_types(n):
+        if isinstance(n, dict):
+            t = n.get("_type")
+            if isinstance(t, str):
+                types.add(t)
+            for v in n.values():
+                collect_types(v)
+        elif isinstance(n, list):
+            for v in n:
+                collect_types(v)
+
+    for root in parsed:
+        collect_types(root)
+
+    if "ActiveSearchResultsModule" in types or "SearchResultsModule" not in types:
+        print(
+            f"\n!!!!! SOLD -> ACTIVE AUTO-SWITCH in {fixture_label} !!!!!\n"
+            f"      ActiveSearchResultsModule present: "
+            f"{'ActiveSearchResultsModule' in types}\n"
+            f"      SearchResultsModule present:       "
+            f"{'SearchResultsModule' in types}\n"
+            f"      Refusing to compute a rate from asking prices. See\n"
+            f"      decisions_log.md 2026-07-25 (SOLD -> ACTIVE auto-switch guard).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     best = None
 
     def walk(n, path=()):
@@ -168,28 +239,6 @@ def find_results(parsed):
     for root in parsed:
         walk(root)
     return best
-
-
-def pick_file(hint):
-    # rglob: fixtures may now live in per-session subdirectories (see
-    # terapeak_capture_all.py), not just flat under ebay_fixtures/.
-    cands = list(FIX_DIR.rglob("*search*.json")) or list(FIX_DIR.rglob("*.json"))
-    named = [p for p in cands if hint.lower() in p.name.lower()]
-    us = [p for p in (named or cands) if "EBAY_US" in p.name.upper()]
-    pool = us or named or cands
-    if not pool:
-        return None
-    max_size = max(p.stat().st_size for p in pool)
-    top = sorted(p for p in pool if p.stat().st_size == max_size)
-    if len(top) > 1 and len({p.read_bytes() for p in top}) > 1:
-        print(f"error: ambiguous fixture for hint '{hint}' — {len(top)} equally-sized "
-              f"candidates with different content:", file=sys.stderr)
-        for p in top:
-            mtime = dt.datetime.fromtimestamp(p.stat().st_mtime)
-            print(f"  {p}  (mtime {mtime})", file=sys.stderr)
-        print("Pass an explicit fixture path.", file=sys.stderr)
-        sys.exit(1)
-    return top[0]
 
 
 def _require_value(flag):
@@ -229,9 +278,27 @@ def parse_args(argv):
     return positional, no_exclude, within
 
 
+def classify_positionals(positional):
+    """Classify each positional as exactly one merchant key or one fixture
+    spec. Anything matching neither is returned in `unknown` — never silently
+    dropped or defaulted (decisions_log 2026-07-25)."""
+    merchant_keys, fixture_specs, unknown = [], [], []
+    for p in positional:
+        if p in MERCHANTS:
+            merchant_keys.append(p)
+        elif p.endswith(".json") or any(c in p for c in "*?["):
+            fixture_specs.append(p)
+        else:
+            unknown.append(p)
+    return merchant_keys, fixture_specs, unknown
+
+
 def resolve_fixture_arg(spec):
     """An explicit fixture argument always wins over discovery — including
-    when it's a glob pattern (the shell doesn't expand globs on Windows)."""
+    when it's a glob pattern (the shell doesn't expand globs on Windows).
+    Single-fixture semantics: a glob matching zero or more-than-one file is an
+    ambiguity error. (Page-set globs use resolve_fixture_set instead, which
+    allows a glob to expand to multiple set members.)"""
     if any(c in spec for c in "*?["):
         matches = sorted(glob.glob(spec, recursive=True))
         if not matches:
@@ -248,12 +315,115 @@ def resolve_fixture_arg(spec):
     return Path(spec)
 
 
+def resolve_fixture_set(specs):
+    """Resolve one or more fixture positionals into an ordered list of
+    existing fixture paths.
+
+    Multiplicity rule: with exactly one fixture spec, this defers to
+    resolve_fixture_arg's single-fixture semantics — a glob matching more than
+    one file is an ambiguity error, same as a lone `--include-within`-style
+    fixture argument always has been. With two or more fixture specs, each one
+    is a page-set member: a glob is allowed to expand to multiple files, all of
+    which join the set in argument order, because building an explicit page
+    set is exactly what multiple positionals mean. The single-fixture
+    ambiguity error does not apply once a page set is being built."""
+    if len(specs) == 1:
+        fixture = resolve_fixture_arg(specs[0])
+        if not fixture.exists():
+            print(f"error: fixture not found: {specs[0]}", file=sys.stderr)
+            sys.exit(1)
+        return [fixture]
+
+    fixtures = []
+    for spec in specs:
+        if any(c in spec for c in "*?["):
+            matches = sorted(glob.glob(spec, recursive=True))
+            if not matches:
+                print(f"error: no files match {spec}", file=sys.stderr)
+                sys.exit(1)
+            fixtures.extend(Path(m) for m in matches)
+        else:
+            p = Path(spec)
+            if not p.exists():
+                print(f"error: fixture not found: {spec}", file=sys.stderr)
+                sys.exit(1)
+            fixtures.append(p)
+    return fixtures
+
+
+def list_candidates(hint):
+    """List every fixture candidate under both known roots, filtered by the
+    merchant hint, but always print the unfiltered total too — a hint that
+    matches nothing must not read as an empty fixture set. Never auto-selects,
+    even when exactly one candidate matches (decisions_log 2026-07-24,
+    2026-07-25). Grouped by session directory, newest session first; within a
+    session, newest mtime first."""
+    roots = [FIX_DIR, TESTS_FIX_DIR]
+    all_candidates = []
+    for root in roots:
+        if root.exists():
+            all_candidates.extend(p for p in root.rglob("*.json") if p.name != "manifest.json")
+
+    hint_l = hint.lower()
+    matched = [p for p in all_candidates if hint_l in p.name.lower()]
+
+    print(f"No fixture argument given for hint {hint!r}.", file=sys.stderr)
+    print(f"{len(matched)} of {len(all_candidates)} candidates under "
+          f"{FIX_DIR}/ and {TESTS_FIX_DIR}/ match hint {hint!r}:", file=sys.stderr)
+
+    def manifest_entry(p):
+        mpath = p.parent / "manifest.json"
+        if not mpath.exists():
+            return None
+        try:
+            manifest = json.loads(mpath.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+        for e in manifest.get("captures", []):
+            if e.get("file") == p.name:
+                return e
+        return None
+
+    sessions = {}
+    for p in matched:
+        sessions.setdefault(p.parent, []).append(p)
+    session_order = sorted(
+        sessions, key=lambda d: max(p.stat().st_mtime for p in sessions[d]), reverse=True
+    )
+    for session_dir in session_order:
+        for p in sorted(sessions[session_dir], key=lambda p: p.stat().st_mtime, reverse=True):
+            st = p.stat()
+            mtime = dt.datetime.fromtimestamp(st.st_mtime)
+            entry = manifest_entry(p)
+            kw = entry.get("keywords") if entry else None
+            cat = entry.get("categoryId") if entry else None
+            print(f"  {p}", file=sys.stderr)
+            print(f"      session={session_dir}  mtime={mtime}  size={st.st_size}B  "
+                  f"keywords={kw!r}  categoryId={cat!r}", file=sys.stderr)
+
+    print("Pass an explicit fixture path, or two or more to merge as a page set.",
+          file=sys.stderr)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     argv = sys.argv[1:]
     positional, no_exclude, within = parse_args(argv)
 
-    merchant = positional[0] if positional and positional[0] in MERCHANTS else "home_depot"
+    merchant_keys, fixture_specs, unknown = classify_positionals(positional)
+    if unknown:
+        print(f"error: unrecognized argument(s): {', '.join(unknown)}", file=sys.stderr)
+        print(f"recognized merchant keys: {', '.join(sorted(MERCHANTS))}", file=sys.stderr)
+        sys.exit(1)
+    if len(merchant_keys) > 1:
+        print(f"error: more than one merchant key given: {', '.join(merchant_keys)}",
+              file=sys.stderr)
+        sys.exit(1)
+    if not merchant_keys:
+        print("error: no merchant given.", file=sys.stderr)
+        print(f"recognized merchant keys: {', '.join(sorted(MERCHANTS))}", file=sys.stderr)
+        sys.exit(1)
+    merchant = merchant_keys[0]
     cfg = MERCHANTS[merchant]
     if cfg.get("scoped_out"):
         print(f"!! {merchant} is SCOPED OUT: {cfg['scoped_out']}\n")
@@ -261,35 +431,62 @@ def main():
     include = re.compile(cfg["include"], re.I)
     exclude = None if no_exclude else (re.compile(cfg["exclude"], re.I) if cfg.get("exclude") else None)
 
-    fixture_arg = None
-    for a in positional[1:]:
-        if a.endswith(".json") or any(c in a for c in "*?["):
-            fixture_arg = a
-    if fixture_arg is not None:
-        fixture = resolve_fixture_arg(fixture_arg)
-        if not fixture.exists():
-            print(f"error: fixture not found: {fixture_arg}", file=sys.stderr)
-            sys.exit(1)
-    else:
-        fixture = pick_file(cfg["hint"])
-        if fixture is None:
-            print(f"error: no fixture found for {merchant} by discovery "
-                  f"(hint '{cfg['hint']}') under {FIX_DIR}", file=sys.stderr)
-            sys.exit(1)
+    if not fixture_specs:
+        list_candidates(cfg["hint"])
+        sys.exit(1)
 
-    parsed = extract_json_objects(fixture.read_text(encoding="utf-8"))
-    res = find_results(parsed)
-    if not res:
-        print("No results array found.")
-        return
-    path, rows = res
+    fixtures = resolve_fixture_set(fixture_specs)
+
     mode = []
     if no_exclude:
         mode.append("EXCLUDES OFF")
     if within is not None:
         mode.append(f"include-within={within}")
     print(f"merchant: {merchant}   {' | '.join(mode) if mode else ''}")
-    print(f"file: {fixture}\nresults: len={len(rows)} at {'/'.join(map(str, path))}\n")
+
+    combined_rows = []
+    for fx in fixtures:
+        parsed = extract_json_objects(fx.read_text(encoding="utf-8"))
+        res = find_results(parsed, str(fx))
+        if not res:
+            print(f"No results array found in {fx}.")
+            return
+        path, rows = res
+        print(f"file: {fx}")
+        print(f"  results: len={len(rows)} at {'/'.join(map(str, path))}")
+        combined_rows.extend(rows)
+
+    print(f"\ncombined rows before filtering: {len(combined_rows)}")
+
+    # A dedup that silently no-ops looks identical to a working one: if every
+    # itemId resolved empty (wrong path, shape drift), seen_ids stays empty,
+    # dup_count stays 0, and every row passes through — the same output a
+    # correct dedup prints on a clean page pair. So resolution is counted and
+    # verified explicitly, not inferred from dup_count. A row with no
+    # resolvable itemId means the field map is wrong and every downstream
+    # assumption (title, price, date) is equally suspect — hard fail rather
+    # than dedup against a broken key.
+    resolved_count = 0
+    seen_ids, deduped_rows, dup_count = set(), [], 0
+    for idx, r in enumerate(combined_rows):
+        item_id = leaf_text(r.get("listing", {}).get("itemId", {}))
+        if not item_id:
+            title = leaf_text(r.get("listing", {}).get("title", {}))
+            print(f"error: row {idx} has no resolvable listing.itemId "
+                  f"(title={title!r}) — refusing to dedup or compute a rate.",
+                  file=sys.stderr)
+            sys.exit(1)
+        resolved_count += 1
+        if item_id in seen_ids:
+            dup_count += 1
+            continue
+        seen_ids.add(item_id)
+        deduped_rows.append(r)
+    print(f"itemId resolved on {resolved_count}/{len(combined_rows)} rows")
+    print(f"deduped by listing.itemId: {dup_count} duplicate(s) dropped (kept first "
+          f"occurrence), {len(deduped_rows)} remain")
+    rows = deduped_rows
+    print()
 
     kept, drop_counts, positions = [], {}, []
     for r in rows:
@@ -333,7 +530,8 @@ def main():
         print(f"[{flag:>12}] {pos_s} face={str(face or '-'):>7} price={str(price or '-'):>7} "
               f"ship={ship:>5} ratio={ratio:5.3f} {date or '?':>13}  {title[:44]}{agg}")
         if reason is None:
-            kept.append({"face": face, "price": price + ship, "date": date, "qty": qty})
+            kept.append({"face": face, "price": price + ship, "date": date, "qty": qty,
+                         "title": title})
 
     if positions:
         ps = sorted(p for p, _ in positions)
@@ -347,8 +545,15 @@ def main():
     if drop_counts:
         print("\ndrop reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(drop_counts.items())))
 
-    if kept and all(k["date"] for k in kept):
-        kept.sort(key=lambda k: parse_dt(k["date"]), reverse=True)
+    for k in kept:
+        try:
+            parse_dt(k["date"])
+        except ValueError:
+            print(f"\nerror: unparseable datelastsold {k['date']!r} for listing "
+                  f"{k['title']!r} — refusing to sort or truncate.", file=sys.stderr)
+            sys.exit(1)
+    kept.sort(key=lambda k: parse_dt(k["date"]), reverse=True)
+
     ten = kept[:10]
     print(f"\nkept {len(kept)} valid; §6.3 over the {len(ten)} most recent:")
     for k in ten:
@@ -357,9 +562,13 @@ def main():
     sf = sum(k["face"] for k in ten)
     if sf:
         print(f"\n  ebay_sell_pct = {sp:.2f} / {sf:.2f} = {sp / sf:.4f}")
-        span = (parse_dt(ten[0]["date"]) - parse_dt(ten[-1]["date"])).days
+        dated = [(k, parse_dt(k["date"])) for k in ten]
+        oldest = min(dated, key=lambda p: p[1])
+        newest = max(dated, key=lambda p: p[1])
+        span = (newest[1] - oldest[1]).days
+        assert span >= 0, f"negative window span: newest={newest[1]} oldest={oldest[1]}"
         ratios = sorted(k["price"] / k["face"] for k in ten)
-        print(f"  sample window: {ten[-1]['date']} → {ten[0]['date']} ({span} days)")
+        print(f"  sample window: {oldest[0]['date']} → {newest[0]['date']} ({span} days)")
         print(f"  ratio spread:  min {ratios[0]:.3f}  max {ratios[-1]:.3f}  (spread {ratios[-1] - ratios[0]:.3f})")
 
 
