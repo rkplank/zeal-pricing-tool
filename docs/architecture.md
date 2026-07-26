@@ -236,7 +236,7 @@ Refresh is on-demand only. There is no scheduled job in v1.
 
 **Note — competitor refresh:** the CardCash competitor scraper is implemented and live (Phase 4, 2026-06-24) and collects competitor data during refresh; its output is reference-only in the v1 recommendation. The schema and aggregation logic are present.
 
-**Rate limiting (eBay):** ~300 merchants x ~3 paginated requests each is ~900 calls per refresh. The per-day call budget depends on the API tier granted by eBay; this is pending approval (see §12 Q1). A 100ms sleep between calls is used as a starting point.
+**Rate limiting (eBay):** there is no API tier or per-day call budget — Q1 is resolved (2026-07-22; see §12 Q1) and Product Research is read from an authenticated browser session, not a metered API. The constraint is account-suspension and bot-detection risk on that single session. Cadence follows `ebay_terapeak_recon_findings.md` §5: a dedicated, non-operator eBay account, tier-prioritized rolling refresh at ~40 merchants/day with randomized multi-second gaps between requests, full cycle ≈1 week (T24 every cycle, C/Z/NC biweekly–monthly). Call volume per merchant is variable, not a fixed multiplier — no total count is exposed by the API, so pagination is a linked list walked to `next.disabled`, and high-volume merchants exceed one page even at a 30-day window. Total calls per refresh are therefore driven by merchant sold-listing volume rather than a fixed per-merchant request count.
 
 **Failure handling:** on per-merchant failure, log and skip. The merchant's most recent prior recommendation remains the latest known. The list view marks merchants whose latest recommendation is from a prior refresh — not a hard error, just a freshness indicator.
 

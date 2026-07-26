@@ -105,6 +105,15 @@ This decision is conservative: it preserves whatever the operator intended (whet
 | `ebay_window_days` | int \| null | Span in days between the oldest and newest listing in the §6.3 sample. Recorded for confidence-threshold calibration; not yet consumed by §6.4. Lands with the Phase 3 eBay client (not yet populated by current code). |
 | `ebay_ratio_spread` | float \| null | `max(ratio) - min(ratio)` across the §6.3 sample. Same status — lands with the Phase 3 eBay client (not yet populated by current code). |
 
+**Constraints on `ebay_window_days`:**
+
+- Sub-90-day title degradation: eBay's listing-column tooltip warns that listing
+  details may be unavailable for listings older than 90 days. Title is the only
+  face-value source (§6.1), so a window beyond 90 days risks rows landing silently in
+  `no_face`. Must be tested before `ebay_window_days` is ever set above 90.
+- The lookback ceiling is subscription-dependent, not a platform constant: Store
+  subscription = 3 years, free tier = 90 days, lapse is silent.
+
 ### 4.3 Global constants (from `InputsandMargins`, March 2022)
 
 These are channel costs and bad-debt rates. Stored as a single global config row.
@@ -317,7 +326,7 @@ v1 implements this rule faithfully, with extended validity filters and several h
 
 ### 6.1 Data source
 
-eBay **Seller Hub → Product Research (Terapeak)** sold listings, US marketplace only, read from an authenticated browser session. The Marketplace Insights and Browse APIs and the public sold-search are NOT used: Marketplace Insights production access was denied, Browse returns active listings only, and the public sold-search is gated by Radware Bot Manager (httpx and curl_cffi both receive 403 challenge pages; real Chrome loads it). Product Research is read via Playwright `connect_over_cdp` attaching to a logged-in Chrome and capturing the internal `/sh/research/api/search` JSON, whose `results` array is one row per sold listing (title, avg sold price, avg shipping, total sold, date last sold). See decisions_log.md 2026-07-22 (scraping-approach reversal).
+eBay **Seller Hub → Product Research (Terapeak)** sold listings, US marketplace only, read from an authenticated browser session. The Marketplace Insights and Browse APIs and the public sold-search are NOT used: Marketplace Insights production access was denied, Browse returns active listings only, and the public sold-search is gated by Radware Bot Manager (httpx and curl_cffi both receive 403 challenge pages; real Chrome loads it). Product Research is read via Playwright `connect_over_cdp` attaching to a logged-in Chrome and capturing the internal `/sh/research/api/search` JSON, whose `results` array is one row per sold listing (title, avg sold price, avg shipping, total sold, date last sold). See decisions_log.md 2026-07-22 (scraping-approach reversal). See §6.2 "Response-level integrity preconditions" for the checks a response must pass before any listing is parsed.
 
 Face value is parsed from the listing title; sale price is the row's avg sold price plus avg shipping (§6.3). Multi-sale rows (Total sold > 1) collapse to a single observation at the average price, dated to last-sold (decisions_log.md 2026-07-22). The read runs against a dedicated, non-operator eBay account on a rate-limited rolling cadence; a cross-check against the CardCash observation for the same merchant guards against Radware serving fabricated data. See `architecture.md` for the ingestion structure.
 
@@ -339,6 +348,18 @@ A sold listing is valid for the average when *all* of the following hold:
 Listings that fail any check are stored in `ebay_observations` with `validity_status = 'excluded'` and a populated `exclusion_reason` field naming the failed check. They are visible in the merchant detail page's excluded-observations table for operator review and debugging.
 
 **Exclude regexes are a fallback, not a default.** Since the request now carries `categoryId=172009` (§6.1), eBay's own taxonomy removes most product-junk listings before the parser ever sees them. Per-merchant exclude regexes are applied only where an operator has observed residual contamination for a specific merchant; they are not maintained by default for every merchant. See decisions_log.md 2026-07-24 (category filter).
+
+**Response-level integrity preconditions.** These are checked *before* any listing is
+parsed and are not `exclusion_reason` values.
+
+- `active_listings_served` — the response carries `ActiveSearchResultsModule`, or
+  lacks `SearchResultsModule`. eBay silently substituted Active listings for Sold
+  when the sold query returned nothing in range. Asking prices are not sale prices.
+- On any precondition failure: write ZERO rows to `ebay_observations`, compute no
+  rate, and report merchant-level No Data. Never a computed rate.
+- The storage location for the merchant-level no-data reason (`ebay_summary` vs
+  `price_recommendations`) is a Phase 3 schema decision and is deliberately not
+  fixed here.
 
 **`exclusion_reason` vocabulary.** This list is closed for v1 — a new reason requires a decisions_log entry.
 

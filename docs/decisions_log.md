@@ -623,6 +623,17 @@ exclude regexes become a per-merchant fallback for residual cases, applied only 
 an operator observes contamination. Recorded in `pricing_algorithm.md §6.1` (request
 parameters) and §6.2 (exclude regexes demoted to fallback).
 
+**Corroboration (2026-07-25):** a fresh A/B captured minutes apart on the same query —
+filtered 48/50 with 0 junk / 0 no-face / 0 range, unfiltered 40/50 with 3 / 3 / 1,
+sell % 0.9311 identical both ways — independently confirms both the rate-is-unchanged
+finding above and the sample-density effect this entry called "not anticipated."
+
+This also resolves the provenance of the 0.9310 figure cited in the rationale above:
+that figure was at one point suspected of having been computed with the category
+filter silently inactive. The fresh unfiltered result of 0.9311 is within a
+thousandth of it, so that run was unattributable, not numerically wrong. Recorded
+plainly so a future reader does not conclude the bug has returned.
+
 
 ## 2026-07-24 — eBay confidence must account for sample window span and dispersion, not sample count alone
 
@@ -696,3 +707,55 @@ to `scratch/*` plus `!scratch/*.py`, since git cannot re-include a path under an
 ignored directory. The probe remains a recon tool, not package code: it is not
 imported by `src/`, not covered by tests, and Phase 3's client must agree with it by
 independent derivation rather than by calling it.
+
+**Reconciled against git state (2026-07-25):** commit `b770103` ("track recon probe
+and load-bearing eBay fixtures") tracked `scratch/parse_terapeak_results_v5.py`,
+`scratch/terapeak_capture_all.py`, and the two load-bearing fixtures at
+`tests/fixtures/ebay/delta_nocategory.json` and
+`tests/fixtures/ebay/home_depot_category172009.json` — confirming the fixture
+destination stated above. Commit `26ba04c` ("narrow scratch tracking to the four
+current recon scripts; scope ruff E501 ignore to scratch") then superseded the
+`!scratch/*.py` wildcard negation described above with four explicit per-file
+negations (`!scratch/cdp_read.py`, `!scratch/Inspect_fixture.py`,
+`!scratch/parse_terapeak_results_v5.py`, `!scratch/terapeak_capture_all.py`), which
+is what `.gitignore` carries today — not a wildcard. That commit also added a
+`[tool.ruff.lint.per-file-ignores]` entry scoping the `E501` (line-length) exemption
+to `scratch/*` only; no global `E501` ignore exists in `pyproject.toml`.
+
+## 2026-07-25 — SOLD -> ACTIVE auto-switch guard
+
+**Alternatives:** (a) detect via module presence (`ActiveSearchResultsModule`
+present / `SearchResultsModule` absent) and return merchant-level No Data, writing no
+observations (chosen); (b) detect via `autoSwitchTooltip` copy; (c) add an
+`exclusion_reason` value and mark the rows excluded; (d) no guard.
+
+**Rationale:** (b) is copy-dependent and breaks on any wording change. (c) is a
+layering error — the §6.2 vocabulary answers "why was this row dropped", and these
+rows are not candidates for this merchant at all; it would also pollute the
+operator's excluded-observations table with ~50 rows per occurrence and force a
+meaningless entry into the normative precedence order. (d) is a silent-corruption
+path that produces a confidently HIGH sell percentage precisely on thin markets,
+where the operator most needs a trustworthy number and is least able to sanity-check
+it. Module presence is structural.
+
+This establishes a new category — response-level integrity preconditions — distinct
+from per-listing validity filters. The `exclusion_reason` vocabulary remains closed.
+Recorded in `pricing_algorithm.md` §6.2.
+
+## 2026-07-25 — Phase 3 must page to `next.disabled`
+
+**Alternatives:** (a) page 1 only; (b) request date-sorted results and take the
+first N; (c) page until `next.disabled`, merge, sort client-side by `datelastsold`,
+truncate to ten (chosen).
+
+**Rationale:** (b) is not available — no sort parameter exists in the observed
+request vocabulary across ~90 captured URLs, and whether the grid sort is even
+server-side is unresolved. (a) is a silent-corruption bug: page 1 is not
+date-sorted, `limit` caps at 50 with no total count exposed, and Home Depot exceeds
+one page at 30 days even unfiltered, so narrowing the window does not avoid it.
+Measured: merged page 1 + page 2 gives 0.9309 / 12-day window / 0.085 spread versus
+page-1-only 0.9311 / 27 d / 0.065. The ratio survives truncation; the window and
+spread do not — and those are exactly the two inputs the §6.4 redesign is being
+built on. This holds regardless of how the sort question resolves.
+
+Recorded in `ebay_terapeak_recon_findings.md` §5.
