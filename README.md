@@ -19,6 +19,24 @@ a goal.
 - **CardCash: live.** `uv run zeal refresh-competitors` collects CardCash buy and
   sell rates for mapped merchants.
 
+## Credential-Day Procedure
+
+When eBay enables production `buy.marketplace.insights` access:
+
+1. Confirm `buy.marketplace.insights` appears under the production Client Credential
+   Grant Type scopes in the eBay Developer Portal. Browse API alone is not
+   sufficient; it provides active listings only, not sold listings.
+2. Copy `.env.example` to `.env`; fill `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`;
+   set `ZEAL_EBAY_MODE=live`; confirm `EBAY_ENVIRONMENT=production`.
+3. Run `uv run python -m zeal.cli smoke-ebay --merchant home_depot --limit 10`.
+4. Verify listing titles match the merchant, sale prices are non-zero, sold dates
+   are recent, and post-filter valid count is non-zero.
+5. If the smoke test passes, restart the dashboard, click "Refresh now", watch
+   progress, and spot-check 3-5 merchant detail pages.
+6. If the smoke test fails: `EbayAuthError` means credentials or scope;
+   `EbayRateLimitError` means pacing/quota; `EbayServerError`/`EbayNetworkError`
+   means transient; otherwise inspect the stack trace.
+
 ## Scope
 
 This tool is designed to be:
