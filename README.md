@@ -8,28 +8,16 @@ does not display, record, or affect prices Zeal actually publishes.
 
 ## Current Status
 
-Phase 1 foundation is complete:
+**v2 in progress.** The pricing method is being redesigned around competitor
+prices and Zeal's own sales data. Matching the legacy spreadsheet is no longer
+a goal.
 
-- Spreadsheet parser for the legacy workbook baseline
-- Pricing engine that validates spreadsheet-faithful behavior at default `ebay_weight = 1.0`
-- SQLite schema and seeded baseline data
-- Golden baseline fixture covering 281 spreadsheet records
-- FastAPI dashboard with pricing list, merchant detail, formula breakdown, price
-  history chart, and narrow merchant config editor
-- Tests for parser behavior, merchant models, eBay averaging, confidence, schema,
-  blending, competitor aggregation, and pricing formulas
-
-**Current operating mode: Synthetic baseline.** Production Marketplace Insights
-API access is NOT yet granted. The sandbox keyset has the
-`buy.marketplace.insights` scope; the production keyset does not. Zeal is
-awaiting eBay support. Until access is granted, the dashboard runs in synthetic
-mode using seeded spreadsheet-baseline recommendations. Synthetic rows are useful
-for reviewing layout, labels, formula explanations, and operator workflow. They
-are not current live market prices.
-
-CardCash competitor data remains reference-only and not yet automated.
-Do not assume automated publishing, scheduled refresh, operator workflow, or
-deployment scripts are present.
+- **eBay: archived.** eBay banned US gift card listings on 2026-11-16, so it is
+  no longer a data source. The eBay scraper work is saved at tag
+  `v1-ebay-archive`; the remaining eBay code in `src/` is legacy and will be
+  removed in Phase 3. The final v1 state is tagged `v1-final`.
+- **CardCash: live.** `uv run zeal refresh-competitors` collects CardCash buy and
+  sell rates for mapped merchants.
 
 ## Credential-Day Procedure
 
@@ -90,25 +78,23 @@ customers have received, or any operator action taken outside the tool.
 
 ## Documentation
 
-Source-of-truth planning documents live in `docs/`:
-
-- `docs/pricing_algorithm.md` — v1 algorithm specification
-- `docs/architecture.md` — local architecture and data model
-- `docs/decisions_log.md` — design decisions and rationale
-- `docs/spreadsheet_recon.md` — spreadsheet reconciliation findings
+- `docs/brief.md` — context, lessons, roadmap
+- `docs/decisions.md` — decisions, newest last
+- `docs/pricing_method.md` — the v2 method spec (written in Phase 2)
+- `docs/archive/v1/` — v1 specs and notes, historical only
+- `CLAUDE.md` — working notes for Claude Code
 
 ## Project Structure
 
 ```text
 zeal-pricing-tool/
-|-- docs/                  v1 specs, architecture, decisions, recon notes
+|-- docs/                  v2 brief, decisions, method; v1 docs in docs/archive/v1/
 |-- scripts/               spreadsheet extraction and baseline tooling
 |-- src/zeal/
 |   |-- db/                SQLite connection, schema, repositories, seeder
 |   |-- models/            Pydantic data models
 |   |-- pricing/           pure pricing, blending, filters, aggregation helpers
 |   |-- ingestion/         eBay clients and refresh orchestration
-|   |-- jobs/              placeholder; v1 has no scheduled jobs
 |   `-- web/               FastAPI dashboard routes, templates, static assets
 |-- tests/                 unit tests and golden baseline tests
 `-- data/                  local runtime data location (gitignored)

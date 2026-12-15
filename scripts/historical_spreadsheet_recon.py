@@ -35,9 +35,9 @@ DEFAULT_WORKBOOKS = [
     Path(r"C:\Users\kandt\OneDrive - Umich\Zeal Cards\Pricing\GiftCardPricingData_2025.xlsx"),
 ]
 
-DEFAULT_ROWS_JSON = Path("docs/generated/historical_pricing_rows.json")
-DEFAULT_INVENTORY_JSON = Path("docs/generated/historical_workbook_inventory.json")
-DEFAULT_REPORT = Path("docs/historical_pricing_analysis.md")
+DEFAULT_ROWS_JSON = Path("docs/archive/v1/generated/historical_pricing_rows.json")
+DEFAULT_INVENTORY_JSON = Path("docs/archive/v1/generated/historical_workbook_inventory.json")
+DEFAULT_REPORT = Path("docs/archive/v1/historical_pricing_analysis.md")
 
 CANONICAL_COLUMNS = (
     "merchant_name",
@@ -465,7 +465,7 @@ def build_report(
         f"Generated: {generated_at}",
         "",
         "This is read-only reconnaissance. The extracted JSON artifacts live under "
-        "`docs/generated/` and are not production database tables.",
+        "`docs/archive/v1/generated/` and are not production database tables.",
         "",
         "## Workbook Inventory",
         "",
