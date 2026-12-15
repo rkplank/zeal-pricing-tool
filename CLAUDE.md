@@ -29,5 +29,8 @@ Python 3.12 (python.org CPython), uv, FastAPI + HTMX, SQLite, httpx, Pydantic v2
 - Scrapers: fail loudly on structural changes; never write fabricated or partial data silently.
 - Raw business data lives in data/ (gitignored). Never commit customer names, emails or card numbers.
 - Ask before changing pricing formulas, the schema, or merchant mappings.
+- Percentages are floats in [0, 1] (0.875, never 87.5 or "87.5%"); format as percent only in the UI. USD only.
+- price_recommendations and competitor_observations are append-only: never update or delete rows.
+- Merchants are deactivated (is_active = 0), never deleted.
 - Keep docs short. Record decisions in docs/decisions.md, not new docs.
 - Small logical commits; push at the end of every session.
