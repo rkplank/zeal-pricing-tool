@@ -1,6 +1,6 @@
 # Zeal Pricing v2 — project handoff brief
 
-As of 2026-12-15
+As of 2026-12-16 (Phase 0 done; Phase 1 under way)
 
 ## Purpose of this brief
 
@@ -14,25 +14,25 @@ How to use it:
 
 ## The business
 
-Zeal Cards ([zealcards.com](https://zealcards.com/)) is a family-run gift card business that buys cards from the public at a discount and resells them on its own website. The operator (Twanzie's father) sets every price and keeps full pricing authority. The tool is a guide for him, not an autopilot.
+Zeal Cards ([zealcards.com](https://zealcards.com/)) is a family-run gift card business that buys cards from the public at a discount and resells them on its own website. It is online-only: zealcards.com is the only place Zeal buys or sells, and there is no physical store. The operator (Twanzie's father) sets every price and keeps full pricing authority. The tool is a guide for him, not an autopilot.
 
-Zeal quotes prices in four channels for each of about 290 merchants; eBay was an occasional extra outlet:
+The legacy spreadsheet quotes four channels for each of about 270 active merchants (2025 file: 267 active, 22 in a bankrupt block); eBay was an occasional extra outlet:
 
 | Channel | Direction | What it means |
 | --- | --- | --- |
 | Online sell | Zeal sells | Price Zeal lists a card for on zealcards.com |
 | In-mail buy | Zeal buys | Payout to a customer who mails a physical card in |
-| In-store buy | Zeal buys | Payout to a walk-in customer at a physical location |
+| In-store buy | Zeal buys | Likely a leftover from a former physical store, or occasional local buys from friends and neighbours; to confirm with the operator, then drop if unused |
 | Electronic buy | Zeal buys | Payout to a customer who submits a card code online |
 | eBay (legacy) | Zeal sells | The operator has listed cards on eBay in the past; not a major outlet |
 
-All prices are fractions of face value (0.85 = 85%, or $85 for a $100 card). The legacy workflow lives in an Excel workbook (`GiftCardPricingData_2025.xlsx`) with yearly sheets from 2017 to 2025.
+All prices are fractions of face value (0.85 = 85%, or $85 for a $100 card). The legacy workflow lives in an Excel workbook (`GiftCardPricingData_2025.xlsx`). The project has per-year exports for 2017, 2018, 2021, 2022, 2023 and 2025; 2019, 2020 and 2024 are missing and may be in the master workbook.
 
 Twanzie leads the build. He is an Industrial and Operations Engineering student, and the project doubles as a portfolio piece for operations and analytics internships (summer 2027).
 
 ## What v1 built
 
-The v1 repo ([rkplank/zeal-pricing-tool](https://github.com/rkplank/zeal-pricing-tool)) is a working local dashboard, but it has never produced a live recommendation for the operator. Every price it shows comes from the 2022 spreadsheet inputs. The only live data flowing in is CardCash.
+The v1 repo ([rkplank/zeal-pricing-tool](https://github.com/rkplank/zeal-pricing-tool)) is a working local dashboard, but it has never produced a live recommendation for the operator. Every price it shows comes from the 2025 workbook's prices, computed with cost constants dated 2022-03-24. The only live data flowing in is CardCash.
 
 | Component | State | Notes |
 | --- | --- | --- |
@@ -46,11 +46,11 @@ The v1 repo ([rkplank/zeal-pricing-tool](https://github.com/rkplank/zeal-pricing
 
 Stack: Python 3.12 (python.org build), uv, FastAPI, SQLite, httpx, Pydantic v2, pytest, ruff, truststore. It runs on the operator's Windows machine behind a proxy that inspects TLS traffic, which is why `truststore` is needed.
 
-Repo hygiene at handoff:
+Repo state after Phase 0 (2026-12-15):
 
-- GitHub `main` was last updated 2026-06-24 (CardCash merge).
-- The `feature/ebay-scraper` branch (July to September work) exists only on Twanzie's laptop and has never been pushed.
-- About 4,400 lines of app code sit beside about 7,300 lines of docs, including 14 audit reports.
+- `feature/ebay-scraper` is pushed; tags `v1-ebay-archive` (f7418ad) and `v1-final` (f44be73) are on origin.
+- v1 docs moved to `docs/archive/v1/`; README rewritten; CLAUDE.md updated for v2 with the v1 data rules kept (0–1 percentages, append-only history tables, deactivate instead of delete).
+- Remaining eBay code in `src/` is legacy and goes in Phase 3.
 
 ## The eBay gift card ban
 
@@ -102,7 +102,7 @@ The working hypothesis is to price Zeal like a dealer: quote a buy price and a s
 
 **Candidate building blocks:**
 
-- **Selling price.** Base it on competitor retail prices (CardCash's consumer price; the Gift Card Exchange, formerly Raise) and on what Zeal actually sells cards for.
+- **Selling price.** Base it on competitor retail prices (CardCash's consumer price; GCX, formerly Raise) and on what Zeal actually sells cards for.
 - **Floor.** The best price a competitor would pay Zeal for a card is the price Zeal could always dump stock at. That is the risk floor.
 - **Buy price per channel.** The selling price minus margin, processing costs, postage and expected fraud loss, then checked against what competitors pay so Zeal stays competitive.
 - **Inventory adjustment.** Pay less when Zeal holds more of a card than it sells in a normal period, and more when stock runs low.
@@ -117,6 +117,8 @@ The legacy buy formula, kept for comparison:
 The structure can likely stay. What changes is where `online_sell` comes from, and the added checks against competitors and inventory.
 
 **Dad's idea, refined.** Competitor data is the right replacement, but each competitor gives two numbers: what it pays sellers and what it charges buyers. Both matter. CardCash is the first source. More sources reduce the risk of copying one competitor's mistakes.
+
+**Competitor sources (decided 2026-12-15).** Harden the CardCash scraper, then add low-volume scrapers for GCX, GiftCash and Card Depot: public pages only, once a day, no CAPTCHA workarounds, fail loudly on page changes, store prices only. CardCash's partner API exists but is reference only. Cardpool, Coinstar's kiosks and Gift Card Granny's buyback have closed. Market background: [market research report](https://claude.ai/artifact/Cx9zjKBu9RCgBmE66Gk32X).
 
 **Questions the method must answer:**
 
@@ -142,23 +144,39 @@ Method: the June 2026 CardCash catalog snapshot in the repo (`tests/fixtures/car
 
 Caveats:
 
-- The eBay values are the 2022 baseline inputs; the CardCash snapshot is from June 2026.
+- The eBay values are the v1 baseline inputs (the 2025 workbook's eBay column); the CardCash snapshot is from June 2026.
 - CardCash's catalog figure is its largest discount, so its typical price is higher still.
 - This is one snapshot of one competitor. Redo the comparison with live observations and Zeal's sales data in Phase 2.
 
+The 2025 workbook's own CardCash columns (undated, whole percents) tell the same story: Zeal's online sell is a median 8.6 points under CardCash retail (164 of 175 merchants), and its in-mail buy is a median 11.5 points under CardCash's posted payout (206 of 216).
+
+## Discovery so far (Phase 1)
+
+Findings from profiling the legacy spreadsheets (reproduce with `analysis/phase1_profile.py`; full write-up in the project's Phase 1 discovery doc):
+
+- The spreadsheets hold Zeal's published prices, cost constants and competitor snapshots only: no sales, buys, inventory, fees or fraud. The two `GiftCardPricingDataCollection` files are blank collection templates.
+- The 2022 constants reproduce every row of the 2022 and 2025 files exactly, and were never updated after 2022-03-24.
+- Postage (3%) is the shipping cost of Zeal's own online orders, a fixed amount per order (about $3.45 on a $115 average order in 2022) spread as a percentage. It overstates cost on large cards and understates it on small ones.
+- Competitor snapshots stopped in 2021: `GadgetGift_Plan` is identical in the 2021 to 2025 files. The only Zeal volume data (`TopCards`) ends in 2017.
+- From 2017 to 2025, online sell prices were flat (median +0.1 points) while in-mail buy fell 4.3 points: higher costs and a 2021 re-tiering from 7% to 11% in-mail margin, in roughly equal parts.
+
+Decided 2026-12-15: Michigan's secondhand-dealer law is read as not applying to Zeal, so no holding period goes into pricing (Twanzie's reading, not legal advice).
+
 ## Questions for the operator and data to collect
 
-Phase 1 depends on these answers and files, gathered over winter break. Tick each off as it comes in and note the answer underneath.
+Phase 1 depends on these answers and files, gathered over winter break. Tick each off as it comes in and note the answer underneath. The project's Phase 1 discovery doc has the full interview guide and a data-request checklist with export sources and PII-stripping steps.
 
 **How the business runs**
 
-- [ ] Where do cards get sold today (zealcards.com, bulk to other exchanges, anywhere else), and roughly what share goes through each?
+- [x] Where does Zeal buy and sell? Only through zealcards.com; no physical store (Twanzie, 2026-12-15).
+- [ ] What does the in-store buy channel cover today: nothing (old store), or occasional local buys? Drop it if unused.
+- [ ] Is any stock sold off the website, such as bulk to CardCash or another exchange? Rough share, and at what rate vs their posted payout?
 - [ ] Which mistake costs more: paying too much (stuck stock, lower margin) or paying too little (losing sellers to competitors)?
 - [ ] How often do prices change today, and what triggers a change?
 - [ ] Which competitors does he watch, and for which merchants?
-- [ ] Are the 2022 cost constants still right: payment processing (3%), postage (1–3%), bad debt (4.8% in-store, 2% mail, 5% online)?
+- [ ] Are the 2022 cost constants still right: payment processing (3%), postage (3%, about $3.45 per order), bad debt (4.8% in-store, 2% mail, 5% online)?
+- [ ] What do the CC Sell and CC Buy columns mean, and when were they last filled in? Why did most merchants move to the 11% in-mail margin in 2021?
 - [ ] How much stock does Zeal hold, and how long does a typical card sit before it sells?
-- [ ] Does Zeal ever sell stock to CardCash or another exchange to clear it? At what rates?
 - [ ] Which merchants matter most by volume and by profit?
 - [ ] What would make him trust a recommended price, and what would make him ignore it?
 
@@ -212,13 +230,13 @@ Five phases, each opened by a gate. No new app code gets written until the metho
 
 | Phase | When | Work | Gate to the next phase |
 | --- | --- | --- | --- |
-| 0. Clean up and migrate | December 2026 | Push the laptop branch, tag the eBay archive, slim the docs, start the new Project | All work on GitHub; new Project set up from this brief |
+| 0. Clean up and migrate (done 2026-12-15) | December 2026 | Push the laptop branch, tag the eBay archive, slim the docs, start the new Project | All work on GitHub; new Project set up from this brief |
 | 1. Discovery | Winter break | Interview the operator; collect buy, sell and inventory history; confirm costs | Operator questions answered and transaction history in hand |
 | 2. Method prototype | Notebook, real data | Compare competitor prices with Zeal sales; design and back-test the pricing rules | Operator agrees the method explains or improves his current prices |
 | 3. Build v2 | Repo | New engine, more competitor sources, dashboard showing prices with confidence | Operator uses it for real pricing decisions |
 | 4. Operate and learn | Ongoing | Log the prices he sets, recalibrate, flag big competitor moves | — |
 
-Phase 0 is the current phase. Phases 1 and 2 can overlap once the first data exports arrive.
+Phase 1 is the current phase. Phases 1 and 2 can overlap once the first data exports arrive.
 
 ## Reference
 
@@ -227,11 +245,11 @@ Phase 0 is the current phase. Phases 1 and 2 can overlap once the first data exp
 | Channel | Formula |
 | --- | --- |
 | Online sell | eBay sell % − eBay differential (4.5% competitive, 2.5% low competition), or a hardcoded value for about 25 local merchants |
-| In-mail buy | Online sell − in-mail margin − 3% processing − 2% bad debt − 3% postage |
+| In-mail buy | Online sell − in-mail margin − 3% processing − 2% bad debt − 3% postage (shipping on Zeal's own online orders) |
 | In-store buy | Online sell − in-store margin − 3% processing − 3% postage − 4.8% bad debt |
 | Electronic buy | In-mail buy − e-bonus (8%, 13% or 17%); one hardcoded override (Home Depot eStore Credit, 65%) |
 
-Worked example (Home Depot, eBay 92%): online sell 87.5%, in-mail 72.5%, in-store 51.7%, electronic 64.5%. Margins are set per merchant, and tier labels (T24, C, Z, NC) are descriptive only; the spreadsheet does not follow them consistently.
+Worked example (Lowe's, eBay 92%, in-mail margin 7%): online sell 87.5%, in-mail 72.5%, in-store 51.7%, electronic 64.5%. Margins are set per merchant, and tier labels (T24, C, Z, NC) are descriptive only; the spreadsheet does not follow them consistently.
 
 **CardCash data surfaces** (anonymous, no login)
 
